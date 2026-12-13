@@ -19,6 +19,7 @@ Add-Type -Namespace Win32 -Name Native -MemberDefinition '
     try { Write-Log ("UI error: " + $e.Exception.Message + " @ " + $e.Exception.StackTrace) } catch {}
 })
 [Win32.Native]::SetProcessDPIAware() | Out-Null
+Write-Log "BOOT: assemblies + P/Invoke loaded OK"
 
 $script:AppDir  = Join-Path $env:APPDATA 'BoostPanel'
 $script:SnapDir = Join-Path $AppDir 'snapshots'
@@ -26,6 +27,7 @@ $script:LogDir  = Join-Path $AppDir 'logs'
 $script:KeyFile = Join-Path $AppDir 'keys.json'
 $script:CfgFile = Join-Path $AppDir 'config.json'
 foreach ($d in @($AppDir, $SnapDir, $LogDir)) { if (-not (Test-Path $d)) { New-Item -ItemType Directory -Path $d -Force | Out-Null } }
+Write-Log ("BOOT start. PS=" + $PSVersionTable.PSVersion.ToString() + " PID=" + $PID)
 
 function Write-Log([string]$msg) {
     try { ("[{0}] {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $msg) | Add-Content -Encoding UTF8 (Join-Path $LogDir 'boostpanel.log') } catch {}
@@ -34,10 +36,12 @@ function Write-Log([string]$msg) {
 $identity  = [Security.Principal.WindowsIdentity]::GetCurrent()
 $principal = New-Object Security.Principal.WindowsPrincipal($identity)
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-    Write-Log "Not admin, relaunching elevated"
-    Start-Process -FilePath 'powershell.exe' -Verb RunAs -WindowStyle Hidden -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File', ('"{0}"' -f $PSCommandPath))
+    Write-Log "BOOT: not admin, requesting elevation"
+    Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File', ('"{0}"' -f $PSCommandPath))
+    Write-Log "BOOT: elevation request sent, exiting non-elevated instance"
     exit
 }
+Write-Log "BOOT: running with admin rights"
 
 $script:Protected = @('explorer','svchost','csrss','smss','wininit','winlogon','lsass','services','system','idle','dwm','fontdrvhost','sihost','taskhostw','conhost','runtimebroker','powershell','pwsh','cmd','msmpeng','securityhealthservice','securityhealthsystray','nissrv','wudfhost','spoolsv','searchindexer','shellexperiencehost','startmenuexperiencehost','textinputhost','widgets','applicationframehost')
 
@@ -412,6 +416,7 @@ function Get-OfflineAnswer([string]$prompt) {
 }
 
 Load-Config
+Write-Log ("BOOT: config loaded, lang=" + $script:Lang + ", provider=" + $script:Provider)
 $script:UiReady = $false
 
 $form = New-Object Windows.Forms.Form
@@ -1065,6 +1070,7 @@ $form.Add_Shown({
     $script:UiReady = $true
 })
 
+Write-Log "BOOT: form built OK, showing window"
 [Windows.Forms.Application]::Run($form)
 Write-Log 'Panel closed'
 } catch {
