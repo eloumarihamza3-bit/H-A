@@ -6,6 +6,19 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
+$script:AppDir  = Join-Path $env:APPDATA 'BoostPanel'
+$script:SnapDir = Join-Path $AppDir 'snapshots'
+$script:LogDir  = Join-Path $AppDir 'logs'
+$script:KeyFile = Join-Path $AppDir 'keys.json'
+$script:CfgFile = Join-Path $AppDir 'config.json'
+foreach ($d in @($AppDir, $SnapDir, $LogDir)) { if (-not (Test-Path $d)) { New-Item -ItemType Directory -Path $d -Force | Out-Null } }
+
+function Write-Log([string]$msg) {
+    try { ("[{0}] {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $msg) | Add-Content -Encoding UTF8 (Join-Path $LogDir 'boostpanel.log') } catch {}
+}
+
+Write-Log ("BOOT start. PS=" + $PSVersionTable.PSVersion.ToString() + " PID=" + $PID)
+
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName System.Security
@@ -20,18 +33,6 @@ Add-Type -Namespace Win32 -Name Native -MemberDefinition '
 })
 [Win32.Native]::SetProcessDPIAware() | Out-Null
 Write-Log "BOOT: assemblies + P/Invoke loaded OK"
-
-$script:AppDir  = Join-Path $env:APPDATA 'BoostPanel'
-$script:SnapDir = Join-Path $AppDir 'snapshots'
-$script:LogDir  = Join-Path $AppDir 'logs'
-$script:KeyFile = Join-Path $AppDir 'keys.json'
-$script:CfgFile = Join-Path $AppDir 'config.json'
-foreach ($d in @($AppDir, $SnapDir, $LogDir)) { if (-not (Test-Path $d)) { New-Item -ItemType Directory -Path $d -Force | Out-Null } }
-Write-Log ("BOOT start. PS=" + $PSVersionTable.PSVersion.ToString() + " PID=" + $PID)
-
-function Write-Log([string]$msg) {
-    try { ("[{0}] {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $msg) | Add-Content -Encoding UTF8 (Join-Path $LogDir 'boostpanel.log') } catch {}
-}
 
 $identity  = [Security.Principal.WindowsIdentity]::GetCurrent()
 $principal = New-Object Security.Principal.WindowsPrincipal($identity)
