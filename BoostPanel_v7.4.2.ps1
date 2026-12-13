@@ -412,6 +412,7 @@ function Get-OfflineAnswer([string]$prompt) {
 }
 
 Load-Config
+$script:UiReady = $false
 
 $form = New-Object Windows.Forms.Form
 $form.Text = T 'title'
@@ -1002,6 +1003,7 @@ $btnSend.Text = T 'aiSend'; $btnSend.Location = New-Object Drawing.Point(840, 46
 $tabAi.Controls.Add($btnSend)
 
 $provCombo.Add_SelectedIndexChanged({
+    if (-not $script:UiReady) { return }
     $script:Provider = $provCombo.SelectedItem
     $keyBox.Text = Get-AiKey $provCombo.SelectedItem
     if ($provCombo.SelectedItem -eq 'Groq' -and [string]::IsNullOrWhiteSpace($modelBox.Text)) { $modelBox.Text = 'openai/gpt-oss-120b' }
@@ -1044,6 +1046,7 @@ $inputBox.Add_KeyDown({
 })
 
 $langCombo.Add_SelectedIndexChanged({
+    if (-not $script:UiReady) { return }
     $langs = @('darija','fr','en','ar')
     $script:Lang = $langs[$langCombo.SelectedIndex]
     Save-Config
@@ -1059,6 +1062,7 @@ $form.Add_Shown({
     if ($provCombo.SelectedItem -eq 'Groq' -and [string]::IsNullOrWhiteSpace($modelBox.Text)) { $modelBox.Text = 'openai/gpt-oss-120b' }
     if ($provCombo.SelectedItem -eq 'Ollama') { $keyBox.Enabled = $false }
     $gameLabel.Text = Get-ProtectionNote
+    $script:UiReady = $true
 })
 
 [Windows.Forms.Application]::Run($form)
