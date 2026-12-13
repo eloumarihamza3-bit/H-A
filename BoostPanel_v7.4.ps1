@@ -1,3 +1,4 @@
+﻿try {
 # Boost Panel v7.4 - H/A Team
 # Merged edition: v7.3 safety layer + v7.2 Groq Fix AI Setup
 
@@ -14,6 +15,9 @@ Add-Type -Namespace Win32 -Name Native -MemberDefinition '
 [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
 [DllImport("user32.dll", SetLastError=true, CharSet=CharSet.Auto)] public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint Msg, UIntPtr wParam, IntPtr lParam, uint fuFlags, uint uTimeout, out UIntPtr lpdwResult);'
 
+[Windows.Forms.Application]::add_ThreadException([System.Threading.ThreadExceptionEventHandler]{ param($s, $e)
+    try { Write-Log ("UI error: " + $e.Exception.Message + " @ " + $e.Exception.StackTrace) } catch {}
+})
 [Win32.Native]::SetProcessDPIAware() | Out-Null
 
 $script:AppDir  = Join-Path $env:APPDATA 'BoostPanel'
@@ -31,7 +35,7 @@ $identity  = [Security.Principal.WindowsIdentity]::GetCurrent()
 $principal = New-Object Security.Principal.WindowsPrincipal($identity)
 if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     Write-Log "Not admin, relaunching elevated"
-    Start-Process -FilePath 'powershell.exe' -Verb RunAs -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File', ('"{0}"' -f $PSCommandPath))
+    Start-Process -FilePath 'powershell.exe' -Verb RunAs -WindowStyle Hidden -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File', ('"{0}"' -f $PSCommandPath))
     exit
 }
 
@@ -192,10 +196,18 @@ function Invoke-RamClean {
     return @{ before = $before; after = $after }
 }
 
+function ConvertFrom-JsonToHash([string]$json) {
+    if ($PSVersionTable.PSVersion.Major -ge 6) { return ($json | ConvertFrom-Json -AsHashtable) }
+    $obj = $json | ConvertFrom-Json
+    $h = @{}
+    $obj.PSObject.Properties | ForEach-Object { $h[$_.Name] = $_.Value }
+    return $h
+}
+
 function Save-AiKey([string]$provider, [string]$key) {
     try {
         $store = @{}
-        if (Test-Path $KeyFile) { $store = Get-Content $KeyFile -Raw | ConvertFrom-Json -AsHashtable }
+        if (Test-Path $KeyFile) { $store = ConvertFrom-JsonToHash (Get-Content $KeyFile -Raw) }
         if ([string]::IsNullOrEmpty($key)) { $store.Remove($provider) | Out-Null }
         else {
             $enc = [Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::UTF8.GetBytes($key), $null, [Security.Cryptography.DataProtectionScope]::CurrentUser)
@@ -209,7 +221,7 @@ function Save-AiKey([string]$provider, [string]$key) {
 function Get-AiKey([string]$provider) {
     try {
         if (-not (Test-Path $KeyFile)) { return '' }
-        $store = Get-Content $KeyFile -Raw | ConvertFrom-Json -AsHashtable
+        $store = ConvertFrom-JsonToHash (Get-Content $KeyFile -Raw)
         if (-not $store.ContainsKey($provider)) { return '' }
         $enc = [Convert]::FromBase64String($store[$provider])
         return [Text.Encoding]::UTF8.GetString([Security.Cryptography.ProtectedData]::Unprotect($enc, $null, [Security.Cryptography.DataProtectionScope]::CurrentUser))
@@ -489,21 +501,21 @@ $btnFreeRam.Add_Click({
     $sel = @($script:AppChecks.Keys | Where-Object { $script:AppChecks[$_].Checked })
     if ($sel.Count -eq 0) { $sel = @($script:Presets | Select-Object -Unique) }
     $r = Stop-ProcessList ([string[]]$sel)
-    $statusLabel.Text = T 'stoppedSkipped' -f (@($r.stopped) -join ','), (@($r.skipped) -join ',')
+    $statusLabel.Text = (T 'stoppedSkipped') -f (@($r.stopped) -join ','), (@($r.skipped) -join ',')
 })
 $btnCleanRam.Add_Click({
     Set-Status (T 'working')
     $r = Invoke-RamClean
-    $statusLabel.Text = T 'ramFreed' -f $r.after, ([math]::Round($r.after - $r.before, 2))
+    $statusLabel.Text = (T 'ramFreed') -f $r.after, ([math]::Round($r.after - $r.before, 2))
 })
 $btnTemp.Add_Click({
     Set-Status (T 'working')
     $r = Invoke-SafeTempCleanup
-    $statusLabel.Text = T 'freedMB' -f $r.files, $r.mb
+    $statusLabel.Text = (T 'freedMB') -f $r.files, $r.mb
 })
 $btnFlush.Add_Click({
     Set-Status (T 'working')
-    try { Clear-DnsClientCache -ErrorAction Stop; $statusLabel.Text = T 'done' } catch { $statusLabel.Text = T 'err' -f $_.Exception.Message }
+    try { Clear-DnsClientCache -ErrorAction Stop; $statusLabel.Text = T 'done' } catch { $statusLabel.Text = (T 'err') -f $_.Exception.Message }
 })
 
 $tabInfo = New-Tab (T 'pcinfo')
@@ -586,7 +598,7 @@ $btnNetScan.Add_Click({
 $dnsButtons | ForEach-Object {
     $b = $_
     $b.Add_Click({
-        if (-not $netCombo.SelectedItem) { $statusLabel.Text = T 'err' -f 'no adapter selected'; return }
+        if (-not $netCombo.SelectedItem) { $statusLabel.Text = (T 'err') -f 'no adapter selected'; return }
         Set-Status (T 'working')
         try {
             $ifIndex = [int]($netCombo.SelectedItem -replace ' .*$', '')
@@ -597,7 +609,7 @@ $dnsButtons | ForEach-Object {
             else { Set-DnsClientServerAddress -InterfaceIndex $ifIndex -ServerAddresses $servers }
             Clear-DnsClientCache -ErrorAction SilentlyContinue
             $statusLabel.Text = T 'done'
-        } catch { $statusLabel.Text = T 'err' -f $_.Exception.Message }
+        } catch { $statusLabel.Text = (T 'err') -f $_.Exception.Message }
     })
 }
 $btnPing.Add_Click({
@@ -605,8 +617,8 @@ $btnPing.Add_Click({
     try {
         $pings = Test-Connection -ComputerName '1.1.1.1' -Count 4 -ErrorAction Stop
         $avg = ($pings | Measure-Object -Property ResponseTime -Average).Average
-        $statusLabel.Text = T 'pingMs' -f [math]::Round($avg, 0)
-    } catch { $statusLabel.Text = T 'err' -f $_.Exception.Message }
+        $statusLabel.Text = (T 'pingMs') -f [math]::Round($avg, 0)
+    } catch { $statusLabel.Text = (T 'err') -f $_.Exception.Message }
 })
 $btnWinsock.Add_Click({
     if ([Windows.Forms.MessageBox]::Show((T 'netReset'), (T 'confirmTitle'), 'YesNo', 'Warning') -ne 'Yes') { return }
@@ -652,7 +664,7 @@ $gameButtons | ForEach-Object {
             }
             if ($script:GameSnap.Count -gt 0) { Save-ActionSnapshot 'gamemode' @{ registry = $script:GameSnap.ToArray() } | Out-Null; $script:GameSnap.Clear() }
             $statusLabel.Text = T 'done'
-        } catch { $statusLabel.Text = T 'err' -f $_.Exception.Message }
+        } catch { $statusLabel.Text = (T 'err') -f $_.Exception.Message }
     })
 }
 
@@ -686,12 +698,12 @@ $script:BrowserCacheMap = @{
 }
 $btnBrStop.Add_Click({
     $br = $browserCombo.SelectedItem
-    if ([Windows.Forms.MessageBox]::Show((T 'confirmClose' -f $br), (T 'confirmTitle'), 'YesNo', 'Warning') -ne 'Yes') { return }
+    if ([Windows.Forms.MessageBox]::Show(((T 'confirmClose') -f $br), (T 'confirmTitle'), 'YesNo', 'Warning') -ne 'Yes') { return }
     Set-Status (T 'working')
     $running = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $script:BrowserProcMap[$br] -contains $_.Name.ToLower() } | Select-Object -ExpandProperty Id)
     Save-ActionSnapshot 'browser' @{ closed = $running } | Out-Null
     $r = Stop-ProcessList ([string[]]$script:BrowserProcMap[$br])
-    $statusLabel.Text = T 'stoppedSkipped' -f (@($r.stopped) -join ','), (@($r.skipped) -join ',')
+    $statusLabel.Text = (T 'stoppedSkipped') -f (@($r.stopped) -join ','), (@($r.skipped) -join ',')
 })
 $btnBrCache.Add_Click({
     $br = $browserCombo.SelectedItem
@@ -708,7 +720,7 @@ $btnBrCache.Add_Click({
             } catch { }
         }
     }
-    $statusLabel.Text = T 'freedMB' -f $files, ([math]::Round($freed/1MB, 1))
+    $statusLabel.Text = (T 'freedMB') -f $files, ([math]::Round($freed/1MB, 1))
 })
 
 $tabStart = New-Tab (T 'startup')
@@ -817,14 +829,14 @@ $optButtons | ForEach-Object {
             }
             if ($script:OptSnap.Count -gt 0) { Save-ActionSnapshot 'optimize' @{ registry = $script:OptSnap.ToArray() } | Out-Null; $script:OptSnap.Clear() }
             $statusLabel.Text = T 'done'
-        } catch { $statusLabel.Text = T 'err' -f $_.Exception.Message }
+        } catch { $statusLabel.Text = (T 'err') -f $_.Exception.Message }
     })
 }
 $btnUndo.Add_Click({
     Set-Status (T 'working')
     $any = $false
     foreach ($m in @('optimize','gamemode','dns','gear')) { if (Undo-LatestModuleSnapshot $m) { $any = $true; break } }
-    if ($any) { $statusLabel.Text = T 'undone' -f 'OK' } else { $statusLabel.Text = T 'noUndo' }
+    if ($any) { $statusLabel.Text = (T 'undone') -f 'OK' } else { $statusLabel.Text = T 'noUndo' }
 })
 
 $tabApps = New-Tab (T 'apps')
@@ -893,7 +905,7 @@ $btnStoreRm.Add_Click({
 $btnWinget.Add_Click({
     Set-Status (T 'working')
     try { Start-Process cmd -ArgumentList '/c winget upgrade --all --silent' -WindowStyle Hidden; $statusLabel.Text = T 'done' }
-    catch { $statusLabel.Text = T 'err' -f $_.Exception.Message }
+    catch { $statusLabel.Text = (T 'err') -f $_.Exception.Message }
 })
 
 $tabGear = New-Tab (T 'gear')
@@ -948,7 +960,7 @@ $btnGearApply.Add_Click({
         $res = [UIntPtr]::Zero
         [Win32.Native]::SendMessageTimeout([IntPtr]0xffff, 0x001A, [UIntPtr]::Zero, [IntPtr]::Zero, 2, 1000, [ref]$res) | Out-Null
         $statusLabel.Text = T 'done'
-    } catch { $statusLabel.Text = T 'err' -f $_.Exception.Message }
+    } catch { $statusLabel.Text = (T 'err') -f $_.Exception.Message }
 })
 
 $tabAi = New-Tab (T 'assistant')
@@ -1024,7 +1036,7 @@ $btnSend.Add_Click({
     } catch {
         $chatBox.SelectionColor = [Drawing.Color]::DarkOrange
         $chatBox.AppendText("Bot: $(Get-OfflineAnswer $prompt)`n`n")
-        $statusLabel.Text = T 'aiErr' -f $_.Exception.Message
+        $statusLabel.Text = (T 'aiErr') -f $_.Exception.Message
     }
 })
 $inputBox.Add_KeyDown({
@@ -1051,3 +1063,12 @@ $form.Add_Shown({
 
 [Windows.Forms.Application]::Run($form)
 Write-Log 'Panel closed'
+} catch {
+    $errMsg = "Boost Panel fatal error:`n" + $_.Exception.Message + "`n`n" + $_.InvocationInfo.PositionMessage
+    try { Write-Log ("FATAL: " + $errMsg) } catch {}
+    try {
+        Add-Type -AssemblyName System.Windows.Forms
+        [Windows.Forms.MessageBox]::Show($errMsg, 'Boost Panel Error', 'OK', 'Error') | Out-Null
+    } catch {}
+    exit 1
+}
